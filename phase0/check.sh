@@ -58,8 +58,6 @@ esac
 echo "$result" | jq -e '.findings | type == "array"' >/dev/null && ok "findings is an array" || bad "findings is not an array"
 summary=$(field .summary)
 [ -n "$summary" ] && [ "${#summary}" -le 200 ] && ok "summary: $summary" || bad "summary missing or over 200 characters"
-echo "$body" | grep -q "$(jq -r '.callback_token // "no-token-in-card"' "$card")" \
-  && bad "the comment contains the callback token" || ok "no callback token in the comment"
 
 # Labels.
 labels=$(gh api "repos/$repo/issues/$issue/labels" --jq '[.[].name]')
@@ -81,12 +79,6 @@ if [ "$outcome" = "pr_open" ]; then
   echo "$prj" | jq -r .body | grep -qiE "^(closes|fixes|resolves) #$issue\b" \
     && ok "PR body closes #$issue" || bad "PR body doesn't start a line with Closes #$issue"
   echo "ci: $(field .ci) (session's view when it stopped)"
-fi
-
-# Stop hook callbacks, if any arrived.
-if [ -f "$state/callbacks.jsonl" ]; then
-  n=$(jq -c --arg j "$job_id" 'select(.body.job_id == $j)' "$state/callbacks.jsonl" | wc -l)
-  echo "stop hook callbacks for this job: $n"
 fi
 
 if [ "$fails" -gt 0 ]; then echo "$fails check(s) failed"; exit 1; fi

@@ -12,7 +12,9 @@ Heinzel fires a routine with `POST /v1/claude_code/routines/{trigger_id}/fire`.
 The body's `text` field is the job card, as a single JSON object and nothing
 else. The routine receives `text` inside a `<routine-fire-payload>` block that
 marks it as untrusted; the routine's saved prompt is what tells the session to
-act on it (see [`phase0/routine-prompt.md`](../phase0/routine-prompt.md)).
+act on it. The job's instructions live in that saved prompt, one routine per
+repo and job kind (see [`phase0/routine-prompt.md`](../phase0/routine-prompt.md)),
+so the target repo carries nothing for Heinzel.
 
 ```json
 {
@@ -25,9 +27,7 @@ act on it (see [`phase0/routine-prompt.md`](../phase0/routine-prompt.md)).
   "issue_type": "Feature",
   "base_branch": "main",
   "round": 1,
-  "deadline": "2026-12-29T18:00:00Z",
-  "callback_url": "https://heinzel.example.ts.net/callback",
-  "callback_token": "c0ffee…"
+  "deadline": "2026-12-29T18:00:00Z"
 }
 ```
 
@@ -35,7 +35,7 @@ act on it (see [`phase0/routine-prompt.md`](../phase0/routine-prompt.md)).
 | ----- | ---- | ------- |
 | `heinzel_job` | integer | Contract version. `1` for now. A session that doesn't know the version gives up. |
 | `job_id` | string | Unique per fire, made by Heinzel. `[A-Za-z0-9._-]`, at most 80 characters. The fire endpoint has no idempotency key, so this is how a duplicate fire is spotted. |
-| `kind` | string | The job file to follow: `.claude/jobs/<kind>.md` in the repo. Phase 0 has `implement` only; `review` comes later. |
+| `kind` | string | The job to do. Each kind is its own routine with its own prompt, and the session checks the card's kind matches. Phase 0 has `implement` only; `review` comes later. |
 | `repo` | string | `owner/name`. Must match the repository the routine cloned; the session gives up otherwise. |
 | `issue` | integer | The issue the job is about. |
 | `pr` | integer or null | The pull request, for kinds that work on one (`review`, later implement rounds). `null` for a first implement round. |
@@ -43,12 +43,12 @@ act on it (see [`phase0/routine-prompt.md`](../phase0/routine-prompt.md)).
 | `base_branch` | string | Branch to start from and open the PR against. `main` for Wanderleaf. |
 | `round` | integer | 1 for the first attempt. Later rounds answer review findings on `pr` (not in phase 0). |
 | `deadline` | string | RFC 3339 UTC. A session that starts after it reports `expired` without working; one still working at it stops and reports `gave_up`. |
-| `callback_url` | string or omitted | Where the repo's Stop hook POSTs when the session stops. Optional; the hook does nothing without it. The host must be in the cloud environment's allowed domains. |
-| `callback_token` | string or omitted | Random per job, so the VM can tell a real callback from noise. Sent only to `callback_url`; never written to GitHub, a commit or a log. |
-
-A session writes the card to `/tmp/heinzel-job.json` before it starts work, so
-the Stop hook can read it. `/tmp` is outside the checkout, so it can't be
-committed by accident.
+There is no callback. In an Anthropic-hosted session, Claude Code runs hooks
+only from the repository's own `.claude/settings.json` and an organization's
+server-managed settings, not from user settings
+([cloud environments docs](https://code.claude.com/docs/en/cloud-environments#setup-scripts-vs-sessionstart-hooks)),
+so a Stop hook would mean committing Heinzel files to every repo it works on.
+Heinzel learns a job is done by polling for the result comment and label.
 
 ## Result comment
 

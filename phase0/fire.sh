@@ -22,7 +22,7 @@ state="${HEINZEL_STATE:-$HOME/.local/state/heinzel/phase0}"
 
 case "$issue" in *[!0-9]*|'') echo "issue must be a number" >&2; exit 2 ;; esac
 case "$issue_type" in Feature|Bug|Task) ;; *) echo "issue_type must be Feature, Bug or Task" >&2; exit 2 ;; esac
-for tool in jq curl openssl; do
+for tool in jq curl; do
   command -v "$tool" >/dev/null || { echo "needs $tool" >&2; exit 2; }
 done
 
@@ -43,15 +43,12 @@ now=$(date -u +%Y%m%dT%H%MZ)
 job_id="wl-${issue}-implement-r1-${now}"
 deadline=$(date -u -d "+${HEINZEL_DEADLINE_HOURS:-4} hours" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
   || date -u -v+"${HEINZEL_DEADLINE_HOURS:-4}"H +%Y-%m-%dT%H:%M:%SZ)
-callback_token=$(openssl rand -hex 16)
 
 card=$(jq -n \
   --arg job_id "$job_id" --arg repo "$repo" --argjson issue "$issue" \
   --arg issue_type "$issue_type" --arg base "$base_branch" --arg deadline "$deadline" \
-  --arg cb_url "${CALLBACK_URL:-}" --arg cb_token "$callback_token" \
   '{heinzel_job: 1, job_id: $job_id, kind: "implement", repo: $repo, issue: $issue,
-    pr: null, issue_type: $issue_type, base_branch: $base, round: 1, deadline: $deadline}
-   + (if $cb_url != "" then {callback_url: $cb_url, callback_token: $cb_token} else {} end)')
+    pr: null, issue_type: $issue_type, base_branch: $base, round: 1, deadline: $deadline}')
 body=$(jq -n --arg text "$card" '{text: $text}')
 
 if $dry_run; then

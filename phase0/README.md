@@ -5,38 +5,35 @@ ticket into a cloud session through a routine's API trigger, and check that
 the session leaves a PR and a result comment Heinzel could read. The formats
 the test settles are in [`docs/contracts.md`](../docs/contracts.md).
 
+Nothing goes into Wanderleaf. The job's instructions live in the routine's
+saved prompt, and the job card arrives in the fire payload.
+
 The ticket for the test is **Wanderleaf #259** (a Feature). It deliberately
 has no `ready-for-agent` label; the job card is the go-ahead.
 
 | File | What it is |
 | ---- | ---------- |
-| `routine-prompt.md` | The saved prompt for the implement routine. |
+| `routine-prompt.md` | The saved prompt for the implement routine: the whole job. |
 | `fire.sh` | Builds a job card and POSTs it to the routine. Run on the VM. |
 | `check.sh` | Checks the finished job against the contract, as Heinzel will. |
-| `receiver.py` | Logs Stop hook callbacks on the VM, for the side test. |
-| Wanderleaf `.claude/jobs/implement.md` | What the session does. In Wanderleaf PR #260, not here. |
-| Wanderleaf `.claude/hooks/heinzel-stop.sh` | The Stop hook for the side test, in the same PR. |
 
 The token never goes in this repo, a chat or a command line: it lives in a
 `chmod 600` file on the VM, and `fire.sh` reads it from there.
 
 ## Before the run
 
-1. **Merge Wanderleaf PR #260**, which adds `.claude/jobs/implement.md` and the
-   Stop hook. A routine clones the default branch, so the job file has to be on
-   `main` before the fire. The hook does nothing in an ordinary session.
-2. **Create the routine** at [claude.ai/code/routines](https://claude.ai/code/routines):
+1. **Create the routine** at [claude.ai/code/routines](https://claude.ai/code/routines):
    - Name: `Heinzel · Wanderleaf · implement`.
-   - Prompt: the block in `routine-prompt.md`.
+   - Prompt: everything inside the fence in `routine-prompt.md`.
    - Repository: `spikebaylor/Wanderleaf` only.
    - Model: the one the old Wanderleaf Auto Agent used.
    - Environment: the one the old Wanderleaf Auto Agent used, so `just verify`
      works the same.
    - Connectors: remove all of them (Advanced settings > Connectors).
    - Trigger: **API** only, no schedule. Copy the **Fire URL**, then **Generate
-     token** and copy the token straight into the file in step 3. It's shown
+     token** and copy the token straight into the file in step 2. It's shown
      once.
-3. **Store the fire URL and token on the VM**:
+2. **Store the fire URL and token on the VM**:
 
    ```bash
    mkdir -p ~/.config/heinzel
@@ -47,12 +44,10 @@ The token never goes in this repo, a chat or a command line: it lives in a
    ```bash
    ROUTINE_FIRE_URL=https://api.anthropic.com/v1/claude_code/routines/trig_.../fire
    ROUTINE_TOKEN=sk-ant-oat01-...
-   # Only for the Stop hook side test (below); leave out otherwise.
-   CALLBACK_URL=https://<vm>.<tailnet>.ts.net/callback
    ```
 
-   The VM needs `jq`, `curl` and `openssl`, and `gh` logged in for `check.sh`.
-4. **Dry run**: `phase0/fire.sh --dry-run 259` prints the job card it would
+   The VM needs `jq` and `curl`, and `gh` logged in for `check.sh`.
+3. **Dry run**: `phase0/fire.sh --dry-run 259` prints the job card it would
    send and sends nothing.
 
 ## Fire
@@ -77,8 +72,7 @@ phase0/check.sh <job_id>
 It finds the result comment the way Heinzel will (marker, author, matching
 job ID), parses the JSON block and checks it. Then look yourself:
 
-- [ ] The session started from the card (its first steps read the payload and
-      `.claude/jobs/implement.md`).
+- [ ] The session acted on the card from the payload, not just on the prompt.
 - [ ] The branch is `feature/259-<slug>`, from `main`, not a `claude/` branch.
 - [ ] The PR targets `main`, its title is `feat(259): ...` and its body starts
       with `Closes #259` and names the job ID.
@@ -96,26 +90,15 @@ before phase 1 codes against it.
 
 ## Side tests
 
-### Stop hook through Tailscale Funnel
+### Stop hook: answered from the docs
 
-Does a committed Stop hook fire in an Anthropic-hosted session, and can it
-reach the VM?
-
-1. On the VM, run `python3 phase0/receiver.py` (it listens on
-   `127.0.0.1:8787`), then `tailscale funnel --bg 8787`, and note the
-   `https://<vm>.<tailnet>.ts.net` address it shows.
-2. Put that address with `/callback` on the end as `CALLBACK_URL` in
-   `phase0.env`.
-3. Add the bare host (`<vm>.<tailnet>.ts.net`) to the routine's cloud
-   environment under **Network access > Allowed domains**, keeping **Allow
-   package managers** ticked. Without it the environment's proxy blocks the
-   call.
-4. Fire as above. Callbacks land in `~/.local/state/heinzel/phase0/callbacks.jsonl`,
-   with `token_ok` saying whether the token matched the card.
-
-Write down whether it fired, how many times (Stop runs at the end of every
-turn, not only the last), and whether `remote_session_id` matches the session
-ID from the fire response. Run 1 and this side test can be the same fire.
+An Anthropic-hosted session runs hooks only from the repository's own
+`.claude/settings.json` and an organization's server-managed settings, not
+from user settings or a setup script
+([cloud environments docs](https://code.claude.com/docs/en/cloud-environments#setup-scripts-vs-sessionstart-hooks)).
+A Stop hook would therefore mean committing Heinzel files to every repo, so the
+contract has no callback and Heinzel polls for the result comment instead.
+Record that on #1; there's nothing to run.
 
 ### `claude --cloud` with nobody watching
 
@@ -133,11 +116,11 @@ the routine's runs.
 ### Pro concurrency
 
 How many sessions run at once before the limit notice appears? Use a
-throwaway routine (`Heinzel · probe`, any repo, no connectors, API trigger)
-whose prompt is `Run sleep 900 in the shell, then reply done. Change nothing.`
-Fire it once a minute from the routine's **Run now** button and count how
-many are running when a run shows "You were at the limit for tasks Claude can
-work on at the same time." Delete the probe routine afterwards.
+throwaway routine (`Heinzel · probe`, Wanderleaf, no connectors, no trigger
+needed) whose prompt is `Run sleep 900 in the shell, then reply done. Change
+nothing.` Press its **Run now** button once a minute and count how many are
+running when a run shows "You were at the limit for tasks Claude can work on
+at the same time." Delete the probe routine afterwards.
 
 ## Findings to write up on #1
 
@@ -146,7 +129,7 @@ work on at the same time." Delete the probe routine afterwards.
 
 - **Run:** job `<job_id>`, session `<id>`, PR #<n>. Took <minutes>. CI <green/red>. check.sh: <passed/failed: ...>.
 - **Surprises vs. the contract:** ...
-- **Stop hook:** fired <yes/no>, <n> times; remote_session_id <matches/doesn't match> the fire response.
+- **Stop hook:** not used. Cloud sessions only run repo-committed or server-managed hooks, so Heinzel polls for the result comment.
 - **claude --cloud:** returns <at once/waits>; ran unattended <yes/no>; ...
 - **Pro concurrency:** limit notice at <n> sessions.
 ```
