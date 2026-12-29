@@ -1,0 +1,37 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - forbidigo
+    - gocritic
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+    - usestdlibvars
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^log\.
+          pkg: ^log$
+          msg: log through log/slog, which main sets to JSON on stdout
+    revive:
+      rules:
+        # Doc comments where they say something, not on every exported name.
+        - name: exported
+          disabled: true
+  exclusions:
+    generated: strict
+    presets: [std-error-handling]
+    rules:
+      # Tests close response bodies through t.Cleanup, which bodyclose can't follow.
+      - path: _test\.go
+        linters: [bodyclose]
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/spikebaylor/heinzel]
